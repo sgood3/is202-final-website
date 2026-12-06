@@ -1,4 +1,4 @@
-name: Build and Push Docker Image
+﻿name: Build and Push Docker Image
 
 on:
   push:
@@ -8,7 +8,6 @@ on:
 jobs:
   build-and-push:
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -28,5 +27,5 @@ jobs:
           context: .
           push: true
           tags: |
-            ${{ secrets.DOCKERHUB_USERNAME }}/umbc-campus-navigator:latest
-            ${{ secrets.DOCKERHUB_USERNAME }}/umbc-campus-navigator:${{ github.run_number }}
+            ${{ secrets.DOCKERHUB_USERNAME }}/is202-final-website:latest
+            ${{ secrets.DOCKERHUB_USERNAME }}/is202-final-website:${{ github.run_number }}
