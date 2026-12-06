@@ -1,0 +1,769 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>UMBC Campus Navigator – Interactive Map</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" />
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    #campusMap {
+      height: calc(100vh - 72px);
+      min-height: 560px;
+      width: 100%;
+      z-index: 1;
+    }
+    .sidebar-scroll {
+      height: calc(100vh - 72px);
+      overflow-y: auto;
+    }
+    @media (max-width: 991.98px) {
+      #campusMap { height: 55vh; min-height: 400px; }
+      .sidebar-scroll { height: auto; }
+    }
+  </style>
+</head>
+<body class="bg-light">
+
+  <!-- Top Navigation Bar -->
+  <nav class="navbar navbar-expand-lg navbar-dark bg-dark border-bottom border-secondary border-opacity-25 py-2 sticky-top">
+    <div class="container-fluid px-3 px-lg-4">
+      <a class="navbar-brand fw-bold d-flex align-items-center gap-2" href="map.html">
+        <span class="bg-warning text-dark rounded-2 px-2 py-1 fw-bolder fs-6">UMBC</span>
+        <span>Campus Navigator</span>
+      </a>
+
+      <!-- Global Search Bar in Navbar -->
+      <form id="searchForm" class="d-flex mx-lg-auto my-2 my-lg-0 col-12 col-lg-5" role="search">
+        <div class="input-group">
+          <span class="input-group-text bg-white border-0 text-secondary">
+            <i class="bi bi-search"></i>
+          </span>
+          <input type="text" id="searchInput" class="form-control border-0"
+                 placeholder="Search building, room (ITE 227), office, or lot..."
+                 aria-label="Search campus locations" />
+          <button class="btn btn-warning fw-semibold px-3" type="submit">Search</button>
+        </div>
+      </form>
+
+      <!-- User Status & GPS Demo Controls -->
+      <div class="d-flex align-items-center gap-2 ms-lg-3">
+        <div class="dropdown">
+          <button class="btn btn-outline-warning btn-sm dropdown-toggle fw-medium" type="button" data-bs-toggle="dropdown" aria-expanded="false">
+            <i class="bi bi-crosshair me-1"></i><span id="gpsStatusLabel">GPS: Simulated On-Campus</span>
+          </button>
+          <ul class="dropdown-menu dropdown-menu-end shadow">
+            <li><h6 class="dropdown-header">GPS Location Mode (Demo)</h6></li>
+            <li>
+              <button class="dropdown-item small" type="button" id="btnUseRealGps">
+                <i class="bi bi-broadcast text-primary me-2"></i>Use Live Browser GPS
+              </button>
+            </li>
+            <li>
+              <button class="dropdown-item small" type="button" id="btnSimCampusGps">
+                <i class="bi bi-geo-alt-fill text-success me-2"></i>Simulate On-Campus (Commons Plaza)
+              </button>
+            </li>
+            <li>
+              <button class="dropdown-item small" type="button" id="btnSimNoGps">
+                <i class="bi bi-slash-circle text-danger me-2"></i>Simulate GPS Unavailable (Test Fallback)
+              </button>
+            </li>
+          </ul>
+        </div>
+
+        <span class="badge bg-secondary bg-opacity-25 text-light border border-secondary border-opacity-50 py-2 px-3 d-none d-sm-inline-block">
+          <i class="bi bi-person-circle text-warning me-1"></i>
+          <span id="navUserDisplay">retriever (Student)</span>
+        </span>
+
+        <a href="index.html" id="btnLogout" class="btn btn-outline-light btn-sm" title="Sign Out">
+          <i class="bi bi-box-arrow-right"></i>
+        </a>
+      </div>
+    </div>
+  </nav>
+
+  <!-- Main Split Workspace -->
+  <div class="container-fluid p-0">
+    <div class="row g-0">
+
+      <!-- Left Control Panel -->
+      <div class="col-lg-4 col-xl-3 bg-white border-end sidebar-scroll p-3">
+
+        <!-- Search Feedback Alert -->
+        <div id="searchAlert" class="alert alert-danger py-2 px-3 small d-none mb-3" role="alert">
+          <div class="d-flex justify-content-between align-items-start">
+            <div>
+              <strong><i class="bi bi-exclamation-circle-fill me-1"></i>Location not found</strong>
+              <div class="mt-1">Please check the building name, classroom code (e.g., <code>ITE 227</code>), or parking lot and re-type.</div>
+            </div>
+            <button type="button" class="btn-close btn-sm" aria-label="Close" onclick="document.getElementById('searchAlert').classList.add('d-none')"></button>
+          </div>
+        </div>
+
+        <!-- Quick Search Chips -->
+        <div class="mb-3">
+          <div class="small text-uppercase text-secondary fw-bold mb-2">Quick Search Examples</div>
+          <div class="d-flex flex-wrap gap-1">
+            <button type="button" class="btn btn-light border btn-sm quick-search" data-query="ITE 227">ITE 227</button>
+            <button type="button" class="btn btn-light border btn-sm quick-search" data-query="AOK Library">AOK Library</button>
+            <button type="button" class="btn btn-light border btn-sm quick-search" data-query="Walker Garage">Walker Garage</button>
+            <button type="button" class="btn btn-light border btn-sm quick-search" data-query="Biological Sciences">Bio Sciences (Maint.)</button>
+          </div>
+        </div>
+
+        <!-- Feature Navigation Pills -->
+        <ul class="nav nav-pills nav-fill bg-light p-1 rounded-3 border mb-3 small fw-semibold" id="featureTabs" role="tablist">
+          <li class="nav-item" role="presentation">
+            <button class="nav-link active py-1 px-2" id="tab-buildings" data-bs-toggle="pill" data-bs-target="#pane-buildings" type="button" role="tab">
+              <i class="bi bi-building me-1"></i>Buildings
+            </button>
+          </li>
+          <li class="nav-item" role="presentation">
+            <button class="nav-link py-1 px-2" id="tab-directions" data-bs-toggle="pill" data-bs-target="#pane-directions" type="button" role="tab">
+              <i class="bi bi-sign-turn-right me-1"></i>Navigate
+            </button>
+          </li>
+          <li class="nav-item" role="presentation">
+            <button class="nav-link py-1 px-2" id="tab-parking" data-bs-toggle="pill" data-bs-target="#pane-parking" type="button" role="tab">
+              <i class="bi bi-p-square me-1"></i>Parking
+            </button>
+          </li>
+          <li class="nav-item" role="presentation">
+            <button class="nav-link py-1 px-2" id="tab-services" data-bs-toggle="pill" data-bs-target="#pane-services" type="button" role="tab">
+              <i class="bi bi-grid me-1"></i>Services
+            </button>
+          </li>
+        </ul>
+
+        <!-- Tab Panes -->
+        <div class="tab-content">
+
+          <!-- PANE 1: BUILDING DETAILS -->
+          <div class="tab-pane fade show active" id="pane-buildings" role="tabpanel">
+            <h6 class="fw-bold mb-2">Campus Buildings</h6>
+            <p class="small text-secondary mb-3">
+              Select a building on the map or below to inspect floor counts, patio/roof access, rooms, and offices.
+            </p>
+            <div id="buildingList" class="vstack gap-2"></div>
+          </div>
+
+          <!-- PANE 2: DIRECTIONS & NAVIGATION -->
+          <div class="tab-pane fade" id="pane-directions" role="tabpanel">
+            <h6 class="fw-bold mb-2">Campus Walking Directions</h6>
+
+            <!-- Manual Start Prompt (Shown when GPS is unavailable) -->
+            <div id="manualStartAlert" class="alert alert-warning py-2 px-3 small d-none" role="alert">
+              <strong><i class="bi bi-exclamation-triangle-fill me-1"></i>Current GPS location unavailable.</strong>
+              <div class="mt-1">Please select a manual starting location below to calculate your walking route.</div>
+            </div>
+
+            <div class="card bg-light border-0 rounded-3 p-3 mb-3">
+              <!-- Start Location -->
+              <div class="mb-3">
+                <label for="startSelect" class="form-label small fw-semibold text-secondary mb-1">Starting Location</label>
+                <select id="startSelect" class="form-select form-select-sm">
+                  <option value="gps">Current GPS Position (Commons Plaza)</option>
+                </select>
+              </div>
+
+              <!-- Destination Location -->
+              <div class="mb-3">
+                <label for="destSelect" class="form-label small fw-semibold text-secondary mb-1">Destination</label>
+                <select id="destSelect" class="form-select form-select-sm"></select>
+              </div>
+
+              <div class="d-flex gap-2">
+                <button type="button" id="btnGetDirections" class="btn btn-dark text-warning btn-sm fw-semibold flex-grow-1">
+                  <i class="bi bi-cursor-fill me-1"></i>Get Walking Route
+                </button>
+                <button type="button" id="btnClearRoute" class="btn btn-outline-secondary btn-sm" title="Clear Route">
+                  Clear
+                </button>
+              </div>
+            </div>
+
+            <!-- Route Summary Output -->
+            <div id="routeSummary" class="card border-success border-opacity-50 bg-success-subtle text-success-emphasis rounded-3 p-3 d-none">
+              <div class="fw-bold small mb-1"><i class="bi bi-check-circle-fill me-1"></i>Shortest Walking Route Found</div>
+              <div id="routeDetails" class="small"></div>
+            </div>
+          </div>
+
+          <!-- PANE 3: PARKING AVAILABILITY -->
+          <div class="tab-pane fade" id="pane-parking" role="tabpanel">
+            <h6 class="fw-bold mb-2">Parking Lots &amp; Garages</h6>
+            <p class="small text-secondary mb-3">
+              Click any <span class="badge bg-primary">P</span> marker on the map or select a lot below to view permit requirements and live space availability.
+            </p>
+            <div id="parkingList" class="vstack gap-2"></div>
+          </div>
+
+          <!-- PANE 4: CAMPUS SERVICES & AMENITIES -->
+          <div class="tab-pane fade" id="pane-services" role="tabpanel">
+            <h6 class="fw-bold mb-2">Campus Services &amp; Amenities</h6>
+            <p class="small text-secondary mb-3">
+              Filter by service type and campus zone to display floor and room pins on the map.
+            </p>
+
+            <!-- Zone Filter -->
+            <div class="mb-2">
+              <label for="zoneFilter" class="form-label small fw-semibold text-secondary mb-1">Building / Campus Zone</label>
+              <select id="zoneFilter" class="form-select form-select-sm">
+                <option value="all">All Campus Zones</option>
+                <option value="Central Campus">Central Campus (Library &amp; Commons)</option>
+                <option value="West Academic Quad">West Academic Quad (ITE &amp; UC)</option>
+                <option value="South Campus">South Campus (Administration)</option>
+                <option value="North Athletic Complex">North Athletic Complex (Empty Zone Test)</option>
+              </select>
+            </div>
+
+            <!-- Category Buttons -->
+            <div class="d-grid gap-2 mb-3">
+              <button type="button" class="btn btn-outline-dark btn-sm text-start service-filter-btn" data-category="restrooms">
+                <i class="bi bi-person-standing text-primary me-2"></i>Restrooms
+              </button>
+              <button type="button" class="btn btn-outline-dark btn-sm text-start service-filter-btn" data-category="dining">
+                <i class="bi bi-cup-hot-fill text-danger me-2"></i>Dining Spots
+              </button>
+              <button type="button" class="btn btn-outline-dark btn-sm text-start service-filter-btn" data-category="admin">
+                <i class="bi bi-briefcase-fill text-success me-2"></i>Administrative Offices
+              </button>
+              <button type="button" class="btn btn-outline-dark btn-sm text-start service-filter-btn" data-category="study">
+                <i class="bi bi-book-half text-warning me-2"></i>Quiet Reflection &amp; Study Spaces
+              </button>
+              <button type="button" id="btnClearServices" class="btn btn-light border btn-sm text-secondary">
+                Clear Service Pins
+              </button>
+            </div>
+
+            <!-- No Facilities Alert -->
+            <div id="noServicesAlert" class="alert alert-warning py-2 px-3 small d-none" role="alert">
+              <i class="bi bi-info-circle-fill me-1"></i>
+              <strong>No facilities of this type nearby.</strong> Try switching to "All Campus Zones."
+            </div>
+
+            <!-- Matching Services Results -->
+            <div id="serviceResults" class="vstack gap-2"></div>
+          </div>
+
+        </div>
+      </div>
+
+      <!-- Right Map Canvas -->
+      <div class="col-lg-8 col-xl-9 position-relative">
+        <div id="campusMap"></div>
+
+        <!-- Floating Active Selection / Detail Card -->
+        <div id="detailPanel" class="card shadow-lg border-0 rounded-4 position-absolute bottom-0 start-0 m-3 d-none" style="max-width: 430px; z-index: 1000;">
+          <div class="card-header bg-dark text-white d-flex justify-content-between align-items-center rounded-top-4 py-2 px-3">
+            <span id="detailBadge" class="badge bg-warning text-dark">Building Info</span>
+            <button type="button" class="btn-close btn-close-white btn-sm" id="btnCloseDetail" aria-label="Close panel"></button>
+          </div>
+          <div class="card-body p-3" id="detailBody"></div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="campus-data.js"></script>
+  <script>
+    // ── 1. Auth Check & Session Display ──
+    const currentUser = sessionStorage.getItem("umbcUser") || "retriever";
+    const currentRole = sessionStorage.getItem("umbcRole") || "Student";
+    document.getElementById("navUserDisplay").textContent = `${currentUser} (${currentRole})`;
+
+    document.getElementById("btnLogout").addEventListener("click", () => {
+      sessionStorage.clear();
+    });
+
+    // ── 2. Initialize Leaflet Map Centered on UMBC (Esri World Street Map - No API Key Needed) ──
+    const map = L.map("campusMap").setView(UMBC_CENTER, 16);
+    L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}", {
+      maxZoom: 19,
+      attribution: 'Tiles &copy; Esri &mdash; Source: Esri, HERE, Garmin, USGS, Intermap, INCREMENT P, NRCAN, Esri Japan, METI, Esri China (Hong Kong), Esri (Thailand), TomTom, 2012 | UMBC Campus Navigator'
+    }).addTo(map);
+
+    // Layer Groups
+    const buildingLayer  = L.layerGroup().addTo(map);
+    const parkingLayer   = L.layerGroup().addTo(map);
+    const serviceLayer   = L.layerGroup().addTo(map);
+    const searchPinLayer = L.layerGroup().addTo(map);
+    const routeLayer     = L.layerGroup().addTo(map);
+
+    // GPS State (Default: Simulated On-Campus at Commons Plaza)
+    let gpsAvailable = true;
+    let userCoords = [39.2552, -76.7114];
+    let userMarker = null;
+
+    function updateUserGpsMarker() {
+      if (userMarker) map.removeLayer(userMarker);
+      if (!gpsAvailable || !userCoords) return;
+
+      const gpsIcon = L.divIcon({
+        className: "",
+        html: `<div class="bg-primary border border-white border-3 rounded-circle shadow" style="width:18px;height:18px;" title="Your GPS Location"></div>`,
+        iconSize: [18, 18],
+        iconAnchor: [9, 9]
+      });
+
+      userMarker = L.marker(userCoords, { icon: gpsIcon })
+        .addTo(map)
+        .bindPopup("<strong>Your Current GPS Location</strong><br>UMBC Commons Plaza");
+    }
+    updateUserGpsMarker();
+
+    // Helper: Calculate Haversine Distance in meters & walking minutes
+    function getWalkingStats(coord1, coord2) {
+      const toRad = (deg) => (deg * Math.PI) / 180;
+      const R = 6371000;
+      const dLat = toRad(coord2[0] - coord1[0]);
+      const dLon = toRad(coord2[1] - coord1[1]);
+      const a = Math.sin(dLat / 2) ** 2 +
+                Math.cos(toRad(coord1[0])) * Math.cos(toRad(coord2[0])) * Math.sin(dLon / 2) ** 2;
+      const straightMeters = R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+      const walkingMeters = Math.round(straightMeters * 1.25); // sidewalk factor
+      const minutes = Math.max(1, Math.round(walkingMeters / 80));
+      return { meters: walkingMeters, feet: Math.round(walkingMeters * 3.281), minutes };
+    }
+
+    // ── 3. Detail Panel Helpers ──
+    const detailPanel = document.getElementById("detailPanel");
+    const detailBadge = document.getElementById("detailBadge");
+    const detailBody  = document.getElementById("detailBody");
+
+    document.getElementById("btnCloseDetail").addEventListener("click", () => {
+      detailPanel.classList.add("d-none");
+    });
+
+    // View Building Information
+    function showBuildingDetails(b) {
+      map.flyTo(b.coords, 17);
+      detailBadge.className = b.restricted ? "badge bg-danger text-white" : "badge bg-warning text-dark";
+      detailBadge.textContent = b.restricted ? "Restricted / Maintenance" : `${b.code} • ${b.floors} Floors`;
+
+      let distanceHtml = "";
+      if (gpsAvailable && userCoords) {
+        const stats = getWalkingStats(userCoords, b.coords);
+        distanceHtml = `<span class="badge bg-light text-dark border mb-2"><i class="bi bi-person-walking text-primary me-1"></i>${stats.feet} ft (~${stats.minutes} min walk)</span>`;
+      }
+
+      if (b.restricted) {
+        detailBody.innerHTML = `
+          <h6 class="fw-bold mb-1">${b.name}</h6>
+          ${distanceHtml}
+          <div class="alert alert-warning py-2 px-3 small mb-2">
+            <i class="bi bi-cone-striped me-1"></i>
+            <strong>Detailed building info currently unavailable.</strong>
+            <div class="mt-1">${b.maintenanceReason}</div>
+          </div>
+          <button class="btn btn-dark text-warning btn-sm w-100 fw-semibold" onclick="routeToDestination('${b.id}')">
+            <i class="bi bi-sign-turn-right-fill me-1"></i>Directions to Entrance
+          </button>
+        `;
+      } else {
+        detailBody.innerHTML = `
+          <h6 class="fw-bold mb-1">${b.name}</h6>
+          ${distanceHtml}
+          <div class="small mb-2">
+            <div class="fw-semibold text-dark"><i class="bi bi-sun-fill text-warning me-1"></i>Patio &amp; Roof Access:</div>
+            <div class="text-secondary">${b.patioRoofAccess}</div>
+          </div>
+          <div class="small mb-2">
+            <div class="fw-semibold text-dark"><i class="bi bi-briefcase-fill text-primary me-1"></i>Departmental Offices:</div>
+            <ul class="mb-1 ps-3 text-secondary">
+              ${b.departments.map(d => `<li>${d}</li>`).join("")}
+            </ul>
+          </div>
+          <div class="small mb-3">
+            <div class="fw-semibold text-dark"><i class="bi bi-door-open-fill text-success me-1"></i>Key Rooms &amp; Labs:</div>
+            <div class="d-flex flex-wrap gap-1 mt-1">
+              ${b.rooms.map(r => `<span class="badge bg-light text-dark border fw-normal">${r}</span>`).join("")}
+            </div>
+          </div>
+          <button class="btn btn-dark text-warning btn-sm w-100 fw-semibold" onclick="routeToDestination('${b.id}')">
+            <i class="bi bi-sign-turn-right-fill me-1"></i>Navigate Here
+          </button>
+        `;
+      }
+      detailPanel.classList.remove("d-none");
+    }
+
+    // Parking Details & Space Availability
+    function showParkingDetails(lot) {
+      map.flyTo(lot.coords, 17);
+      detailBadge.className = "badge bg-primary text-white";
+      detailBadge.textContent = "Parking Facility";
+
+      let occupancyHtml = "";
+      if (!lot.liveOnline) {
+        occupancyHtml = `
+          <div class="alert alert-secondary py-2 px-3 small mb-2">
+            <i class="bi bi-wifi-off me-1"></i>
+            <strong>Real-time occupancy unavailable.</strong>
+            <div class="mt-1">Live sensor feed is currently offline for this lot. Total capacity: <strong>${lot.totalCapacity} spaces</strong>.</div>
+          </div>
+        `;
+      } else {
+        const pctFull = Math.round(((lot.totalCapacity - lot.openSpaces) / lot.totalCapacity) * 100);
+        occupancyHtml = `
+          <div class="bg-light border rounded-3 p-2 mb-2">
+            <div class="d-flex justify-content-between small fw-bold mb-1">
+              <span class="text-success"><i class="bi bi-check-circle-fill me-1"></i>${lot.openSpaces} Open Spaces</span>
+              <span class="text-secondary">${lot.totalCapacity} Total</span>
+            </div>
+            <div class="progress" style="height: 8px;">
+              <div class="progress-bar bg-success" style="width: ${100 - pctFull}%"></div>
+            </div>
+          </div>
+        `;
+      }
+
+      detailBody.innerHTML = `
+        <h6 class="fw-bold mb-1">${lot.name}</h6>
+        <div class="small text-secondary mb-2"><strong>Permit Type:</strong> ${lot.permitType}</div>
+        ${occupancyHtml}
+        <button class="btn btn-dark text-warning btn-sm w-100 fw-semibold" onclick="routeToDestination('${lot.id}')">
+          <i class="bi bi-sign-turn-right-fill me-1"></i>Directions to Lot
+        </button>
+      `;
+      detailPanel.classList.remove("d-none");
+    }
+
+    // ── 4. Render Map Pins & Sidebar Lists ──
+    const buildingListEl = document.getElementById("buildingList");
+    const parkingListEl  = document.getElementById("parkingList");
+    const startSelectEl  = document.getElementById("startSelect");
+    const destSelectEl   = document.getElementById("destSelect");
+
+    CAMPUS_BUILDINGS.forEach((b) => {
+      // Map Marker with Full Readable Building Name
+      const bIcon = L.divIcon({
+        className: "",
+        html: `<div class="d-inline-flex align-items-center justify-content-center translate-middle"><span class="badge ${b.restricted ? "bg-danger" : "bg-dark text-warning border border-warning"} shadow-sm px-2 py-1 text-nowrap"><i class="bi bi-building me-1"></i>${b.shortName}</span></div>`,
+        iconSize: [0, 0],
+        iconAnchor: [0, 0]
+      });
+      L.marker(b.coords, { icon: bIcon })
+        .addTo(buildingLayer)
+        .on("click", () => showBuildingDetails(b));
+
+      // Sidebar Card
+      const item = document.createElement("button");
+      item.type = "button";
+      item.className = "btn btn-light border text-start p-2 rounded-3";
+      item.innerHTML = `
+        <div class="d-flex justify-content-between align-items-center">
+          <span class="fw-bold small text-dark">${b.shortName}</span>
+          <span class="badge ${b.restricted ? "bg-danger-subtle text-danger-emphasis" : "bg-dark text-warning"}">${b.restricted ? "Maintenance" : b.floors + " Floors"}</span>
+        </div>
+        <div class="small text-secondary text-truncate">${b.name}</div>
+      `;
+      item.addEventListener("click", () => showBuildingDetails(b));
+      buildingListEl.appendChild(item);
+
+      // Populate Navigation Dropdowns
+      startSelectEl.add(new Option(b.shortName, b.id));
+      destSelectEl.add(new Option(b.shortName, b.id));
+    });
+
+    CAMPUS_PARKING.forEach((lot) => {
+      // Map Marker
+      const pIcon = L.divIcon({
+        className: "",
+        html: `<div class="d-inline-flex align-items-center justify-content-center translate-middle"><span class="badge ${lot.liveOnline ? "bg-primary" : "bg-secondary"} border border-white shadow-sm px-2 py-1 text-nowrap"><i class="bi bi-p-square-fill me-1"></i>${lot.liveOnline ? lot.openSpaces : "N/A"}</span></div>`,
+        iconSize: [0, 0],
+        iconAnchor: [0, 0]
+      });
+      L.marker(lot.coords, { icon: pIcon })
+        .addTo(parkingLayer)
+        .on("click", () => showParkingDetails(lot));
+
+      // Sidebar Card
+      const item = document.createElement("button");
+      item.type = "button";
+      item.className = "btn btn-light border text-start p-2 rounded-3";
+      item.innerHTML = `
+        <div class="d-flex justify-content-between align-items-center">
+          <span class="fw-bold small text-dark">${lot.name}</span>
+          <span class="badge ${lot.liveOnline ? "bg-success-subtle text-success-emphasis" : "bg-secondary-subtle text-secondary-emphasis"}">
+            ${lot.liveOnline ? lot.openSpaces + " open" : "Offline"}
+          </span>
+        </div>
+        <div class="small text-secondary">${lot.permitType}</div>
+      `;
+      item.addEventListener("click", () => showParkingDetails(lot));
+      parkingListEl.appendChild(item);
+
+      startSelectEl.add(new Option(lot.name, lot.id));
+      destSelectEl.add(new Option(lot.name, lot.id));
+    });
+
+    // ── 5. Search Locations ──
+    const searchForm  = document.getElementById("searchForm");
+    const searchInput = document.getElementById("searchInput");
+    const searchAlert = document.getElementById("searchAlert");
+
+    function executeSearch(rawQuery) {
+      const q = rawQuery.trim().toLowerCase();
+      searchPinLayer.clearLayers();
+      searchAlert.classList.add("d-none");
+
+      if (!q) {
+        searchAlert.classList.remove("d-none");
+        return;
+      }
+
+      // Check Buildings
+      const matchedBuilding = CAMPUS_BUILDINGS.find(b =>
+        b.name.toLowerCase().includes(q) ||
+        b.shortName.toLowerCase().includes(q) ||
+        b.keywords.some(k => k.includes(q) || q.includes(k))
+      );
+
+      if (matchedBuilding) {
+        L.marker(matchedBuilding.coords)
+          .addTo(searchPinLayer)
+          .bindPopup(`<strong>${matchedBuilding.name}</strong><br><span class="small text-muted">Search Match</span>`)
+          .openPopup();
+        showBuildingDetails(matchedBuilding);
+        return;
+      }
+
+      // Check Parking Lots
+      const matchedLot = CAMPUS_PARKING.find(p =>
+        p.name.toLowerCase().includes(q) ||
+        p.keywords.some(k => k.includes(q) || q.includes(k))
+      );
+
+      if (matchedLot) {
+        L.marker(matchedLot.coords)
+          .addTo(searchPinLayer)
+          .bindPopup(`<strong>${matchedLot.name}</strong><br><span class="small text-muted">Parking Match</span>`)
+          .openPopup();
+        showParkingDetails(matchedLot);
+        return;
+      }
+
+      // Not Found -> Show Error Message
+      searchAlert.classList.remove("d-none");
+    }
+
+    searchForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      executeSearch(searchInput.value);
+    });
+
+    document.querySelectorAll(".quick-search").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        searchInput.value = btn.dataset.query;
+        executeSearch(btn.dataset.query);
+      });
+    });
+
+    // ── 6. Request Directions & Navigation ──
+    const manualStartAlert = document.getElementById("manualStartAlert");
+    const routeSummary     = document.getElementById("routeSummary");
+    const routeDetails     = document.getElementById("routeDetails");
+
+    function getLocationById(id) {
+      if (id === "gps") return gpsAvailable ? { name: "Your GPS Location (Commons Plaza)", coords: userCoords } : null;
+      const b = CAMPUS_BUILDINGS.find(x => x.id === id);
+      if (b) return { name: b.shortName, coords: b.coords };
+      const p = CAMPUS_PARKING.find(x => x.id === id);
+      if (p) return { name: p.name, coords: p.coords };
+      return null;
+    }
+
+    function calculateRoute() {
+      routeLayer.clearLayers();
+      manualStartAlert.classList.add("d-none");
+      routeSummary.classList.add("d-none");
+
+      const startVal = startSelectEl.value;
+      const destVal  = destSelectEl.value;
+
+      if (startVal === "gps" && !gpsAvailable) {
+        manualStartAlert.classList.remove("d-none");
+        startSelectEl.focus();
+        return;
+      }
+
+      const startLoc = getLocationById(startVal);
+      const destLoc  = getLocationById(destVal);
+      if (!startLoc || !destLoc) return;
+
+      // Build realistic campus walkway midpoint so route bends along campus paths
+      const midPoint = [
+        (startLoc.coords[0] + destLoc.coords[0]) / 2 + 0.0003,
+        (startLoc.coords[1] + destLoc.coords[1]) / 2 - 0.0003
+      ];
+      const pathCoords = [startLoc.coords, midPoint, destLoc.coords];
+
+      const polyline = L.polyline(pathCoords, {
+        color: "#0d6efd",
+        weight: 5,
+        dashArray: "8, 8"
+      }).addTo(routeLayer);
+
+      L.circleMarker(startLoc.coords, { radius: 7, color: "#198754", fillOpacity: 1 })
+        .addTo(routeLayer)
+        .bindPopup(`<strong>Start:</strong> ${startLoc.name}`);
+
+      L.circleMarker(destLoc.coords, { radius: 7, color: "#dc3545", fillOpacity: 1 })
+        .addTo(routeLayer)
+        .bindPopup(`<strong>Destination:</strong> ${destLoc.name}`);
+
+      map.fitBounds(polyline.getBounds(), { padding: [50, 50] });
+
+      const stats = getWalkingStats(startLoc.coords, destLoc.coords);
+      routeDetails.innerHTML = `
+        From <strong>${startLoc.name}</strong> to <strong>${destLoc.name}</strong>:<br>
+        Distance: <strong>${stats.feet} ft</strong> (${stats.meters} m) &bull; Est. Walk: <strong>${stats.minutes} min</strong>
+      `;
+      routeSummary.classList.remove("d-none");
+    }
+
+    window.routeToDestination = function(destId) {
+      const navTab = new bootstrap.Tab(document.getElementById("tab-directions"));
+      navTab.show();
+      destSelectEl.value = destId;
+      calculateRoute();
+    };
+
+    document.getElementById("btnGetDirections").addEventListener("click", calculateRoute);
+    document.getElementById("btnClearRoute").addEventListener("click", () => {
+      routeLayer.clearLayers();
+      routeSummary.classList.add("d-none");
+      manualStartAlert.classList.add("d-none");
+    });
+
+    // GPS Mode Controls (Live vs Simulated vs Offline)
+    const gpsStatusLabel = document.getElementById("gpsStatusLabel");
+
+    document.getElementById("btnUseRealGps").addEventListener("click", () => {
+      if (!navigator.geolocation) {
+        gpsAvailable = false;
+        gpsStatusLabel.textContent = "GPS: Unavailable";
+        return;
+      }
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          gpsAvailable = true;
+          userCoords = [pos.coords.latitude, pos.coords.longitude];
+          gpsStatusLabel.textContent = "GPS: Live Active";
+          startSelectEl.options[0].text = "Current GPS Position (Live)";
+          updateUserGpsMarker();
+          map.flyTo(userCoords, 16);
+        },
+        () => {
+          gpsAvailable = false;
+          gpsStatusLabel.textContent = "GPS: Permission Denied";
+          startSelectEl.options[0].text = "Current GPS Position (Unavailable)";
+          updateUserGpsMarker();
+        }
+      );
+    });
+
+    document.getElementById("btnSimCampusGps").addEventListener("click", () => {
+      gpsAvailable = true;
+      userCoords = [39.2552, -76.7114];
+      gpsStatusLabel.textContent = "GPS: Simulated On-Campus";
+      startSelectEl.options[0].text = "Current GPS Position (Commons Plaza)";
+      manualStartAlert.classList.add("d-none");
+      updateUserGpsMarker();
+      map.flyTo(userCoords, 16);
+    });
+
+    document.getElementById("btnSimNoGps").addEventListener("click", () => {
+      gpsAvailable = false;
+      gpsStatusLabel.textContent = "GPS: Offline (Demo)";
+      startSelectEl.options[0].text = "Current GPS Position (Unavailable)";
+      updateUserGpsMarker();
+    });
+
+    // ── 7. Find Campus Services & Amenities ──
+    const zoneFilter      = document.getElementById("zoneFilter");
+    const noServicesAlert = document.getElementById("noServicesAlert");
+    const serviceResults  = document.getElementById("serviceResults");
+    let activeCategory    = null;
+
+    function filterServices(category) {
+      activeCategory = category;
+      serviceLayer.clearLayers();
+      serviceResults.innerHTML = "";
+      noServicesAlert.classList.add("d-none");
+
+      const selectedZone = zoneFilter.value;
+      const matches = CAMPUS_SERVICES.filter(s =>
+        s.category === category &&
+        (selectedZone === "all" || s.zone === selectedZone)
+      );
+
+      if (matches.length === 0) {
+        noServicesAlert.classList.remove("d-none");
+        return;
+      }
+
+      const bounds = [];
+      matches.forEach((srv) => {
+        bounds.push(srv.coords);
+
+        const srvIcon = L.divIcon({
+          className: "",
+          html: `<div class="d-inline-flex align-items-center justify-content-center translate-middle"><span class="badge bg-warning text-dark border border-dark shadow px-2 py-1 text-nowrap"><i class="bi bi-geo-fill me-1"></i>${srv.floor}</span></div>`,
+          iconSize: [0, 0],
+          iconAnchor: [0, 0]
+        });
+
+        L.marker(srv.coords, { icon: srvIcon })
+          .addTo(serviceLayer)
+          .bindPopup(`
+            <strong>${srv.name}</strong><br>
+            <span class="badge bg-dark text-warning">${srv.buildingName}</span><br>
+            <small><strong>Location:</strong> ${srv.floor}, ${srv.room}</small>
+          `);
+
+        const card = document.createElement("div");
+        card.className = "p-2 bg-light border rounded-3 small";
+        card.innerHTML = `
+          <div class="fw-bold text-dark">${srv.name}</div>
+          <div class="text-secondary">${srv.buildingName} &bull; <strong>${srv.floor}</strong> (${srv.room})</div>
+        `;
+        card.style.cursor = "pointer";
+        card.addEventListener("click", () => map.flyTo(srv.coords, 18));
+        serviceResults.appendChild(card);
+      });
+
+      if (bounds.length > 0) {
+        map.fitBounds(bounds, { padding: [60, 60], maxZoom: 17 });
+      }
+    }
+
+    document.querySelectorAll(".service-filter-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".service-filter-btn").forEach(b => b.classList.remove("active", "btn-dark", "text-white"));
+        btn.classList.add("active", "btn-dark", "text-white");
+        filterServices(btn.dataset.category);
+      });
+    });
+
+    zoneFilter.addEventListener("change", () => {
+      if (activeCategory) filterServices(activeCategory);
+    });
+
+    document.getElementById("btnClearServices").addEventListener("click", () => {
+      activeCategory = null;
+      serviceLayer.clearLayers();
+      serviceResults.innerHTML = "";
+      noServicesAlert.classList.add("d-none");
+      document.querySelectorAll(".service-filter-btn").forEach(b => b.classList.remove("active", "btn-dark", "text-white"));
+    });
+  </script>
+</body>
+</html>
